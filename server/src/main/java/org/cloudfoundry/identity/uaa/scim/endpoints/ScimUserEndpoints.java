@@ -497,7 +497,8 @@ public class ScimUserEndpoints implements InitializingBean, ApplicationEventPubl
             @RequestParam(required = false, defaultValue = "created") String sortBy,
             @RequestParam(required = false, defaultValue = "ascending") String sortOrder,
             @RequestParam(required = false, defaultValue = "1") int startIndex,
-            @RequestParam(required = false, defaultValue = "100") int count) {
+            @RequestParam(required = false, defaultValue = "100") int count,
+            @RequestParam(required = false, defaultValue = "0") int returnIndirect) {
 
         if (startIndex < 1) {
             startIndex = 1;
@@ -514,7 +515,7 @@ public class ScimUserEndpoints implements InitializingBean, ApplicationEventPubl
             result = scimUserProvisioning.query(filter, sortBy, "ascending".equals(sortOrder), identityZoneManager.getCurrentIdentityZoneId());
             for (ScimUser user : UaaPagingUtils.subList(result, startIndex, count)) {
                 if (attributes.isEmpty() || attributes.stream().anyMatch("groups"::equalsIgnoreCase)) {
-                    syncGroups(user);
+                    syncGroups(user, returnIndirect);
                 }
                 if (attributes.isEmpty() || attributes.stream().anyMatch("approvals"::equalsIgnoreCase)) {
                     syncApprovals(user);
@@ -580,20 +581,22 @@ public class ScimUserEndpoints implements InitializingBean, ApplicationEventPubl
     }
 
     @Nullable
-    private ScimUser syncGroups(@Nullable ScimUser user) {
+    private ScimUser syncGroups(@Nullable ScimUser user, int returnIndirect) {
         if (user == null) {
             return null;
         }
 
         Set<ScimGroup> directGroups = membershipManager.getGroupsWithMember(user.getId(), false, identityZoneManager.getCurrentIdentityZoneId());
-        Set<ScimGroup> indirectGroups = membershipManager.getGroupsWithMember(user.getId(), true, identityZoneManager.getCurrentIdentityZoneId());
-        indirectGroups.removeAll(directGroups);
         Set<ScimUser.Group> groups = new HashSet<>();
         for (ScimGroup group : directGroups) {
             groups.add(new ScimUser.Group(group.getId(), group.getDisplayName(), ScimUser.Group.Type.DIRECT));
         }
-        for (ScimGroup group : indirectGroups) {
-            groups.add(new ScimUser.Group(group.getId(), group.getDisplayName(), ScimUser.Group.Type.INDIRECT));
+        if (returnIndirect == 0) {
+            Set<ScimGroup> indirectGroups = membershipManager.getGroupsWithMember(user.getId(), true, identityZoneManager.getCurrentIdentityZoneId());
+            indirectGroups.removeAll(directGroups);
+            for (ScimGroup group : indirectGroups) {
+                groups.add(new ScimUser.Group(group.getId(), group.getDisplayName(), ScimUser.Group.Type.INDIRECT));
+            }
         }
 
         user.setGroups(groups);
